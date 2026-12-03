@@ -43,9 +43,22 @@ def parse_args(args: List[str]) -> argparse.Namespace:
     """Parse arguments."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=CustomFormatter)
     parser.add_argument("image_name", metavar="IMAGE_NAME", help="The full name:tag of the image")
-    parser.add_argument("report_dir", metavar="DIR", help="The directory where the report will be temporarily stored.")
-    parser.add_argument("--keep", action="store_true", help="Keep the generated report even after submitting it.")
-    parser.add_argument("--no-submit", "-n", action="store_true", help="Do not submit the report, just generate it.")
+    parser.add_argument(
+        "report_dir",
+        metavar="DIR",
+        help="The directory where the report will be temporarily stored.",
+    )
+    parser.add_argument(
+        "--keep",
+        action="store_true",
+        help="Keep the generated report even after submitting it.",
+    )
+    parser.add_argument(
+        "--no-submit",
+        "-n",
+        action="store_true",
+        help="Do not submit the report, just generate it.",
+    )
     parser.add_argument(
         "--minimum-debian-version",
         default=10,
@@ -54,7 +67,13 @@ def parse_args(args: List[str]) -> argparse.Namespace:
     )
     log = parser.add_mutually_exclusive_group()
     log.add_argument("--debug", "-d", action="store_true", default=False, help="enable debugging")
-    log.add_argument("--silent", "-s", action="store_true", default=False, help="don't log to console")
+    log.add_argument(
+        "--silent",
+        "-s",
+        action="store_true",
+        default=False,
+        help="don't log to console",
+    )
     return parser.parse_args(args)
 
 
@@ -194,7 +213,10 @@ def main(args=None):
     setup_logging(logger, options)
     report = DockerReport(options.image_name, options.report_dir, options.minimum_debian_version)
     if not report.is_supported_image():
-        logger.warning("Unable to create a report for %s. The image is not supported.", options.image_name)
+        logger.warning(
+            "Unable to create a report for %s. The image is not supported.",
+            options.image_name,
+        )
         sys.exit(exitcode)
 
     try:

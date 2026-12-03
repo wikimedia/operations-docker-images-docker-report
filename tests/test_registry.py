@@ -31,7 +31,11 @@ def test_missing_default_config_file():
 
 
 @pytest.mark.parametrize(
-    "error", [FileNotFoundError(2, "No such file or directory"), PermissionError(13, "Permission denied")]
+    "error",
+    [
+        FileNotFoundError(2, "No such file or directory"),
+        PermissionError(13, "Permission denied"),
+    ],
 )
 def test_explicit_config_file_unreadable(error):
     """An unreadable config file the user explicitly asked for is fatal."""

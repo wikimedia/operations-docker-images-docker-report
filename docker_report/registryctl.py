@@ -319,9 +319,7 @@ def delete_tags(
     filters: List[TagFilter] = []
     # Both the guardrail and the confirmation prompt need the tags the glob matches;
     # look them up once, and only if one of the two is actually going to use them.
-    matching: List[str] = []
-    if keep_latest or not force:
-        matching = fnmatch.filter(registry.get_tags_for_image(name), filterglob)
+    matching = fnmatch.filter(registry.get_tags_for_image(name), filterglob)
     keep_filter = None
     if keep_latest:
         # The tags to protect are chosen among everything the glob matches, before any
@@ -344,10 +342,10 @@ def delete_tags(
         older_filter = OlderThanFilter(older_than)
         filters.append(older_filter)
     tag_filter = all_of(filters)
+    to_remove = matching
+    if tag_filter is not None:
+        to_remove = [tag for tag in to_remove if tag_filter(tag)]
     if not force:
-        to_remove = matching
-        if tag_filter is not None:
-            to_remove = [tag for tag in to_remove if tag_filter(tag)]
         if len(to_remove) > 1:
             print("We're about to delete the following tags for image {}/{}:".format(registry_name, name))
             for tag in to_remove:
@@ -356,14 +354,18 @@ def delete_tags(
             if resp.lower() != "y":
                 print("Aborting.")
                 return
-    selected, failed, not_found = registry.delete_image(name, filterglob, tag_filter)
+    selected, failed, not_found = registry.delete_images(name, to_remove)
     if older_filter is not None and not selected and older_filter.rejected:
         # The glob matched something, but the date filter rejected all of it. Say so,
         # otherwise the run looks identical to one that matched no tags at all. Tags
         # kept by --keep-latest-n-images are not counted here, they're reported above.
         print(
             "No tags for image {}/{} matching '{}' are older than {}: skipped {}.".format(
-                registry_name, name, filterglob, older_filter.limit.isoformat(), older_filter.explain()
+                registry_name,
+                name,
+                filterglob,
+                older_filter.limit.isoformat(),
+                older_filter.explain(),
             )
         )
     for tag in selected:
@@ -387,7 +389,12 @@ def main(args=None):
         if options.action == "list-images":
             list_images(options.registry, options.select, configfile=options.credentials)
         elif options.action == "list-tags":
-            list_tags(options.registry, options.image_name, options.select, configfile=options.credentials)
+            list_tags(
+                options.registry,
+                options.image_name,
+                options.select,
+                configfile=options.credentials,
+            )
         elif options.action == "delete-tags":
             delete_tags(
                 options.registry,

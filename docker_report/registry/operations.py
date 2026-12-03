@@ -14,12 +14,34 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
-import fnmatch
-from typing import Callable, List, Optional, Tuple
+import concurrent.futures
+from enum import Enum
+from functools import partial
+from typing import NamedTuple
 
 import requests
 
 from docker_report.registry import Registry
+
+
+class Status(Enum):
+    success = 0
+    not_found = 1
+    failed = 2
+
+
+class Result(NamedTuple):
+    status: Status
+    tag: str
+
+
+MAX_WORKERS = 8  # idk
+
+
+class DeleteResult(NamedTuple):
+    succeeded: list[str]
+    failed: list[str]
+    not_found: list[str]
 
 
 class RegistryOperations(Registry):
@@ -27,39 +49,45 @@ class RegistryOperations(Registry):
 
     def _image_digest(self, name: str, tag: str) -> str:
         """Given an image name and tag, it returns the sha256 digest"""
-        resp = self._request("/v2/{}/manifests/{}".format(name, tag), use_v2=True)
+        resp = self._request("/v2/{}/manifests/{}".format(name, tag), method="HEAD", use_v2=True)
         return resp.headers.get("Docker-Content-Digest", "")
 
-    def delete_image(
+    def delete_images(
         self,
         name: str,
-        tag_glob: str,
-        tag_filter: Optional[Callable[[str], bool]] = None,
-    ) -> Tuple[List[str], List[str], List[str]]:
-        """Delete a specific tag (or tag glob) from an image.
+        tags: list[str],
+        max_workers: int = MAX_WORKERS,
+    ) -> DeleteResult:
+        """Delete the supplied tag images/manifests in parallel
 
-        If tag_filter is provided, only the tags matching the glob for which it returns
-        True are removed.
-
-        Two lists are returned, in a tuple: the list of all processed tags, and the list of tags
-        that we failed to remove.
+        Returns succeeded, failed, and not_found tasks
         """
+        ex = concurrent.futures.ThreadPoolExecutor(max_workers)
+
+        success = []
         failed = []
         not_found = []
         # let's find all the tags corresponding to the glob
-        tags = self.get_tags_for_image(name)
-        selected_tags = fnmatch.filter(tags, tag_glob)
-        if tag_filter is not None:
-            selected_tags = [tag for tag in selected_tags if tag_filter(tag)]
-        for tag in selected_tags:
-            try:
-                digest = self._image_digest(name, tag)
-                delete_url = "/v2/{}/manifests/{}".format(name, digest)
-                self._request(delete_url, method="DELETE", use_v2=True)
-            except requests.RequestException as e:
-                if e.response is not None and e.response.status_code == 404:
-                    not_found.append(tag)
-                else:
-                    self.logger.exception("Error deleting the image %s:%s from the registry", name, tag)
-                    failed.append(tag)
-        return (selected_tags, failed, not_found)
+        for res in ex.map(partial(self._delete_tag, name), tags):
+            match res.status:
+                case Status.failed:
+                    failed.append(res.tag)
+                case Status.not_found:
+                    not_found.append(res.tag)
+                case Status.success:
+                    success.append(res.tag)
+        return DeleteResult(tags, failed, not_found)
+
+    def _delete_tag(self, name: str, tag: str) -> Result:
+        try:
+            self.logger.debug("Deleting {}:{}".format(name, tag))
+            digest = self._image_digest(name, tag)
+            delete_url = "/v2/{}/manifests/{}".format(name, digest)
+            self._request(delete_url, method="DELETE", use_v2=True)
+        except requests.RequestException as e:
+            if e.response is not None and e.response.status_code == 404:
+                return Result(Status.not_found, tag)
+            else:
+                self.logger.exception("Error deleting the image %s:%s from the registry", name, tag)
+                return Result(Status.failed, tag)
+        return Result(Status.success, tag)
